@@ -1,6 +1,6 @@
 {
-  "version": "1.17.27",
+  "version": "1.17.28",
   "url": "https://github.com/mhmdsyafiq007/bot-zierra/releases/latest",
   "exe_url": "https://github.com/mhmdsyafiq007/bot-zierra/releases/download/latest/BOT_by_Zierra.exe",
-  "notes": "Terima Fix File: kalau endpoint API membalas HTML/404, otomatis beralih ke klik tombol Terima di tab job (dan ingat supaya job berikutnya langsung ke jalur itu). REJECT NEGO: hanya tawaran KITA yang berhasil terkirim yang ditindaklanjuti (tawaran orang lain diabaikan tanpa request); jenis tanpa Auto Terima dilewati langsung, dan syarat dicek begitu data lengkap tanpa menunggu status kembali. Catatan: tawar yang dikirim sebelum versi ini tidak dikenali oleh REJECT NEGO."
+  "notes": "Tampilan: nama aplikasi di judul jendela dan header diganti menjadi \"Job Bot\" (kata 'Zierra' dihapus dari tampilan). Nama file exe dan alur auto-update tidak berubah."
 }

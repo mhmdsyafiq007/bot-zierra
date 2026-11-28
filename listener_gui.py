@@ -153,7 +153,7 @@ MAX_BACKFILL_TRIES = 5    # batas cek ulang data kurang per job proses
 # file JSON publik berisi mis. {"version": "1.1.0", "url": "https://...",
 # "notes": "..."} — misalnya raw.githubusercontent.com kalau exe-nya
 # dibagikan lewat repo GitHub. Dicek sekali tiap aplikasi dibuka.
-APP_VERSION = "1.17.27"
+APP_VERSION = "1.17.28"
 UPDATE_CHECK_URL = ("https://raw.githubusercontent.com/mhmdsyafiq007/"
                      "bot-zierra/main/version.json")
 
@@ -578,7 +578,7 @@ class App(tk.Tk):
 
     def __init__(self):
         super().__init__()
-        self.title("BOT by Zierra - Shared")
+        self.title("Job Bot - Shared")
         self.geometry("470x560")
         self.minsize(380, 360)
         self.configure(bg=BG)
@@ -873,7 +873,7 @@ class App(tk.Tk):
             c.create_line(x, 0, x, h, fill=mix(ACCENT_DEEP, "#0B2233", x / max(w, 1)))
         c.create_polygon(0, h, w * 0.55, 0, w * 0.75, 0, w * 0.18, h,
                          fill=mix(ACCENT, "#0B2233", 0.72), outline="")
-        c.create_text(24, 40, text="BOT by Zierra", anchor="w",
+        c.create_text(24, 40, text="Job Bot", anchor="w",
                       fill="#FFFFFF", font=(FONT, 17, "bold"))
         c.create_text(26, 66, text="SHARED  EDITION", anchor="w",
                       fill=mix(ACCENT, "#FFFFFF", 0.5), font=(FONT, 8, "bold"))
