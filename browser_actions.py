@@ -122,38 +122,8 @@ def _debug_port_alive():
         return False
 
 
-def compute_tawar_price(estimasi):
-    """Hitung harga tawar dari Harga Estimasi, dipotong sesuai bracket,
-    lalu 3 digit terakhir dibulatkan ke bawah (dibuang) supaya angkanya
-    tidak terlalu presisi/kelihatan bot. Contoh: estimasi 98654 (<100rb)
-    -> dipotong 15rb -> 83654 -> dibulatkan -> 83000."""
-    estimasi = int(estimasi)
-    if estimasi < 100_000:
-        potongan = 15_000
-    elif estimasi < 150_000:
-        potongan = 30_000
-    elif estimasi < 200_000:
-        potongan = 40_000
-    elif estimasi < 270_000:
-        potongan = 55_000
-    elif estimasi < 350_000:
-        potongan = 70_000
-    else:
-        potongan = 100_000
-    mentah = max(estimasi - potongan, 0)
-    return (mentah // 1000) * 1000
 
 
-def compute_tawar_price_from_client(harga_client, pct):
-    """Hitung harga tawar sebagai PERSENTASE dari Harga Client (bukan
-    potongan bracket dari Harga Estimasi seperti compute_tawar_price di
-    atas) — dipakai kalau field "Target Tawar (%)" di panel Auto Tawar
-    diisi user. Dibulatkan ke bawah ke ribuan (3 digit terakhir
-    di-0-kan), sama seperti compute_tawar_price."""
-    harga_client = float(harga_client)
-    pct = float(pct)
-    mentah = max(harga_client * pct / 100, 0)
-    return int(mentah // 1000) * 1000
 
 
 # Struktur JSON order-detail beda tiap koleksi. Path pakai titik untuk
@@ -222,7 +192,6 @@ class BrowserActions:
         self._launch_lock = threading.Lock()
         # Koleksi yang endpoint confirm-nya terbukti tidak valid (membalas
         # HTML/404) di sesi ini -> Terima langsung lewat klik DOM.
-        self._confirm_api_bad = set()
 
     # ------------------------------------------------------------ browser
     def _connect(self):
@@ -388,157 +357,9 @@ class BrowserActions:
                          "err")
                 return False
 
-    def _focus_last_job(self):
-        ch = self.view
-        drv = self._ensure_driver(ch)
-        if not ch.handle or ch.handle not in drv.window_handles:
-            raise RuntimeError("Tidak ada tab job aktif yang bisa dikontrol.")
-        self._bind_tab(ch, drv)
-        return drv
 
-    def _overlay(self, driver):
-        return WebDriverWait(driver, WAIT_TIMEOUT).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, "div.fixed.inset-0.z-50")
-            )
-        )
 
-    # ------------------------------------------------------------ Terima (DOM)
-    def do_terima(self, url=None, _retry=True):
-        """Fallback klik DOM (dipakai hanya kalau ref/collection tidak
-        terbaca dari pesan Telegram, sehingga jalur API tidak bisa
-        dipakai). _retry=True -> kalau gagal karena tab/sesi bermasalah,
-        tab dibuka ulang dan dicoba sekali lagi otomatis sebelum nyerah."""
-        with self.view.lock:
-            try:
-                if url:
-                    self.open_job(url)
-                driver = self._focus_last_job()
 
-                btn = WebDriverWait(driver, WAIT_TIMEOUT).until(
-                    EC.element_to_be_clickable(
-                        (By.XPATH, "//button[.//i[contains(@class,'bi-check-lg')]]")
-                    )
-                )
-                btn.click()
-
-                overlay = self._overlay(driver)
-                confirm = WebDriverWait(driver, WAIT_TIMEOUT).until(
-                    lambda d: overlay.find_element(
-                        By.XPATH, ".//button[normalize-space()='Terima']"
-                    )
-                )
-                confirm.click()
-
-                msg = "Terima dikirim."
-                self.log(f"[BROWSER] {msg}", "hit")
-                return True, msg
-            except TimeoutException as exc:
-                if _retry:
-                    self.log("[BROWSER] Tombol Terima tidak ditemukan — "
-                             "membuka ulang tab & mencoba sekali lagi...", "err")
-                    self._reset_channel(self.view)
-                    return self.do_terima(url, _retry=False)
-                msg = ("Tombol Terima tidak ditemukan — pastikan tab job "
-                       "masih terbuka di jendela Chrome debug.")
-                self.log(f"[BROWSER] {msg}", "err")
-                return False, msg
-            except Exception as exc:              # noqa: BLE001
-                if _retry and self._looks_recoverable(exc):
-                    self.log(f"[BROWSER] Tab/sesi bermasalah ({exc}) — membuka "
-                             "ulang tab & mencoba sekali lagi...", "err")
-                    self._reset_channel(self.view)
-                    return self.do_terima(url, _retry=False)
-                self.log(f"[BROWSER] Gagal Terima: {exc}", "err")
-                return False, str(exc)
-
-    # ------------------------------------------------------------ Tawar (DOM)
-    def do_tawar(self, url=None, estimasi=None, harga_tawar=None, _retry=True):
-        """Belum ada endpoint API untuk Tawar yang terkonfirmasi, jadi
-        tetap lewat klik DOM di tab visual. Kalau `estimasi` (angka Harga
-        Estimasi) sudah diketahui dari popup, dipakai langsung tanpa
-        scrape ulang; kalau tidak, di-scrape dari halaman seperti
-        sebelumnya.
-
-        Harga yang diisi ke kolom "Tawar jadi":
-        - kalau `harga_tawar` sudah diisi (dihitung di listener_gui dari
-          field "Target Tawar (%)" — persentase dari Harga Client), itu
-          yang dipakai LANGSUNG, tidak dihitung ulang di sini;
-        - kalau tidak, dihitung dari Harga Estimasi lewat
-          compute_tawar_price() (potongan bracket) seperti sebelumnya.
-
-        _retry=True -> kalau gagal karena tab/sesi bermasalah, tab dibuka
-        ulang dan dicoba sekali lagi otomatis sebelum nyerah."""
-        with self.view.lock:
-            try:
-                if url:
-                    self.open_job(url)  # tidak reload kalau sudah di URL ini
-                driver = self._focus_last_job()
-
-                if harga_tawar is None and estimasi is None:
-                    # Ambil Harga Estimasi dari halaman SEBELUM modal
-                    # dibuka, dipakai sebagai dasar hitungan tawaran.
-                    try:
-                        span = driver.find_element(
-                            By.XPATH,
-                            "//span[normalize-space()='Harga Estimasi']"
-                            "/following-sibling::span[1]",
-                        )
-                        digits = re.sub(r"[^\d]", "", span.text)
-                        estimasi = int(digits) if digits else None
-                    except NoSuchElementException:
-                        pass
-
-                btn = WebDriverWait(driver, WAIT_TIMEOUT).until(
-                    EC.element_to_be_clickable(
-                        (By.XPATH, "//button[.//i[contains(@class,'bi-tag')]]")
-                    )
-                )
-                btn.click()
-
-                overlay = self._overlay(driver)
-
-                if harga_tawar is None:
-                    if not estimasi:
-                        msg = "Harga Estimasi tidak terbaca — isi manual di jendela Chrome."
-                        self.log(f"[BROWSER] {msg}", "err")
-                        return False, msg
-                    harga_tawar = compute_tawar_price(estimasi)
-
-                field = WebDriverWait(driver, WAIT_TIMEOUT).until(
-                    lambda d: overlay.find_element(By.XPATH, ".//input")
-                )
-                field.clear()
-                field.send_keys(str(harga_tawar))
-
-                # Catatan sengaja tidak diisi (opsional)
-                submit = overlay.find_element(
-                    By.XPATH, ".//button[normalize-space()='Tawar']"
-                )
-                submit.click()
-
-                dasar = f" (estimasi Rp{estimasi})" if estimasi else " (dari % Harga Client)"
-                msg = f"Tawar dikirim: Rp{harga_tawar}{dasar}"
-                self.log(f"[BROWSER] {msg}", "hit")
-                return True, msg
-            except TimeoutException:
-                if _retry:
-                    self.log("[BROWSER] Tombol Tawar tidak ditemukan — "
-                             "membuka ulang tab & mencoba sekali lagi...", "err")
-                    self._reset_channel(self.view)
-                    return self.do_tawar(url, estimasi, harga_tawar, _retry=False)
-                msg = ("Tombol Tawar tidak ditemukan — pastikan tab job "
-                       "masih terbuka di jendela Chrome debug.")
-                self.log(f"[BROWSER] {msg}", "err")
-                return False, msg
-            except Exception as exc:              # noqa: BLE001
-                if _retry and self._looks_recoverable(exc):
-                    self.log(f"[BROWSER] Tab/sesi bermasalah ({exc}) — membuka "
-                             "ulang tab & mencoba sekali lagi...", "err")
-                    self._reset_channel(self.view)
-                    return self.do_tawar(url, estimasi, harga_tawar, _retry=False)
-                self.log(f"[BROWSER] Gagal Tawar: {exc}", "err")
-                return False, str(exc)
 
     # ------------------------------------------------- pasang Chrome debug
     def setup_debug_chrome(self):
@@ -651,32 +472,6 @@ class BrowserActions:
         var pl = JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
         cb({id: pl.id || pl._id || null, username: pl.username || pl.name || null});
     } catch (e) { cb({error: String(e)}); }
-    """
-
-    FETCH_CONFIRM_JS = """
-    var cb = arguments[arguments.length - 1];
-    var ref = arguments[0];
-    var endpoint = arguments[1];
-    var token = localStorage.getItem('adminToken');
-    if (!token) { cb({error: 'no-token'}); return; }
-    fetch('https://admin.kawalu.id/api/' + endpoint + '/confirm', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + token
-        },
-        body: JSON.stringify({ref: ref, confirm: 'accepted', reason: ''})
-    }).then(function(r){
-        // Baca sebagai teks dulu: endpoint yang salah/belum ada biasanya
-        // membalas halaman HTML (404), bukan JSON.
-        return r.text().then(function(t){
-            var data = null, nonjson = false;
-            try { data = JSON.parse(t); } catch (e) { nonjson = true; }
-            return {status: r.status, data: data, nonjson: nonjson,
-                    snippet: nonjson ? String(t).slice(0, 60) : null};
-        });
-    }).then(function(result){ cb(result); })
-      .catch(function(err){ cb({error: String(err)}); });
     """
 
     # Ambil SEMUA order milik worker yang sedang login per koleksi (dashboard
@@ -983,52 +778,3 @@ class BrowserActions:
                 found.append(o)
         return found, None
 
-    def confirm_via_api(self, ref, collection, url=None, _retry=True):
-        """Terima job langsung lewat API — satu request POST, tanpa klik
-        dan tanpa menunggu render. Return (berhasil, pesan). _retry=True
-        -> kalau gagal karena tab/sesi jalur api bermasalah, tab dibuka
-        ulang dan dicoba sekali lagi otomatis sebelum nyerah."""
-        spec = COLLECTION_FIELDS.get(collection, COLLECTION_FIELDS["parafrases"])
-        endpoint = spec["endpoint"]
-        # Endpoint koleksi ini sudah terbukti tidak valid di sesi ini ->
-        # langsung klik DOM, tanpa membuang satu request lagi.
-        if collection in self._confirm_api_bad:
-            return self.do_terima(url)
-        try:
-            result = self._run_authed_fetch(
-                self.FETCH_CONFIRM_JS, url, ref, endpoint
-            )
-        except Exception as exc:                  # noqa: BLE001
-            if _retry and self._looks_recoverable(exc):
-                self.log(f"[API] Tab/sesi bermasalah ({exc}) — membuka ulang "
-                         "tab & mencoba sekali lagi...", "err")
-                self._reset_channel(self.api)
-                return self.confirm_via_api(ref, collection, url, _retry=False)
-            msg = f"Gagal Terima: {exc}"
-            self.log(f"[API] {msg}", "err")
-            return False, str(exc)
-
-        err = self._check_common_errors(result, "Terima")
-        if err:
-            return False, err
-
-        if result.get("nonjson") or result.get("status") in (404, 405):
-            # Server membalas HTML/404: endpoint confirm koleksi ini
-            # (lihat COLLECTION_FIELDS) belum benar. Jangan gagal — klik
-            # tombol Terima di tab job (jalur DOM), dan ingat supaya
-            # job berikutnya langsung ke jalur itu.
-            self._confirm_api_bad.add(collection)
-            self.log(f"[API] Endpoint Terima '{endpoint}' tidak valid "
-                     f"(HTTP {result.get('status')}) — beralih ke klik "
-                     "tombol Terima di tab job.", "err")
-            return self.do_terima(url)
-
-        data = result.get("data", {}) or {}
-        if data.get("success"):
-            msg = f"Terima berhasil: {ref}"
-            self.log(f"[API] {msg}", "hit")
-            return True, msg
-        else:
-            msg = str(data.get("message", data))
-            self.log(f"[API] Ditolak server: {msg}", "err")
-            return False, msg

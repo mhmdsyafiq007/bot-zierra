@@ -33,14 +33,7 @@ try:
 except ImportError:
     winsound = None
 
-try:
-    import keyboard
-except ImportError:
-    keyboard = None
-
-from browser_actions import (BrowserActions, compute_tawar_price,
-                             compute_tawar_price_from_client,
-                             ORDER_MIN_TS_MS)
+from browser_actions import BrowserActions, ORDER_MIN_TS_MS
 
 
 # ---------------------------------------------------------------- paths
@@ -145,7 +138,7 @@ MAX_BACKFILL_TRIES = 5    # batas cek ulang data kurang per job proses
 # file JSON publik berisi mis. {"version": "1.1.0", "url": "https://...",
 # "notes": "..."} — misalnya raw.githubusercontent.com kalau exe-nya
 # dibagikan lewat repo GitHub. Dicek sekali tiap aplikasi dibuka.
-APP_VERSION = "1.17.29"
+APP_VERSION = "1.17.30"
 UPDATE_CHECK_URL = ("https://raw.githubusercontent.com/mhmdsyafiq007/"
                      "bot-zierra/main/version.json")
 
@@ -307,14 +300,6 @@ class Field(tk.Frame):
         self.entry.focus_set()
 
 
-TIP_SHORTCUT_TERIMA = (
-    "Tombol pintas keyboard untuk Terima job yang sedang aktif. Klik "
-    "kotaknya, tekan tombol atau kombinasi baru, lalu klik Simpan."
-)
-TIP_SHORTCUT_TAWAR = (
-    "Tombol pintas keyboard untuk Tawar job yang sedang aktif. Klik "
-    "kotaknya, tekan tombol atau kombinasi baru, lalu klik Simpan."
-)
 TIP_VOLUME = "Mengatur kerasnya suara notifikasi saat job baru masuk."
 TIP_CHROME_DEBUG = (
     "Chrome khusus (mode debug) yang dikendalikan bot. Pasang / Buka "
@@ -430,9 +415,6 @@ class App(tk.Tk):
         self.api_hash = None
 
         self.browser = BrowserActions(log=self._safe_log)
-        self.hotkey_terima = "f2"
-        self.hotkey_tawar = "f3"
-        self._hotkeys_registered = False
         self.job_popup = None
         self.current_job = {}
         self.poll_token = 0
@@ -788,7 +770,7 @@ class App(tk.Tk):
         threading.Thread(target=watch, daemon=True).start()
 
     def _safe_log(self, text, tag="sys"):
-        """Log yang aman dipanggil dari thread mana pun (hotkey, Selenium)."""
+        """Log yang aman dipanggil dari thread mana pun (Selenium, Telethon)."""
         self.ui(self.log, text, tag)
 
     # ------------------------------------------------------ keyboard helper
@@ -1104,36 +1086,6 @@ class App(tk.Tk):
                                        width=130, height=42, fill=AMBER, bg=CARD)
         self.btn_pause.pack(side="right")
 
-        settings_row = tk.Frame(self.body, bg=CARD)
-        settings_row.grid(row=4, column=0, sticky="ew", pady=(12, 0))
-
-        lbl_sc_terima = tk.Label(settings_row, text="SHORTCUT TERIMA", bg=CARD,
-                                 fg=MUTED, font=(FONT, 7, "bold"))
-        lbl_sc_terima.grid(row=0, column=0, sticky="w")
-        HoverTip(lbl_sc_terima, TIP_SHORTCUT_TERIMA)
-        lbl_sc_tawar = tk.Label(settings_row, text="SHORTCUT TAWAR", bg=CARD,
-                                fg=MUTED, font=(FONT, 7, "bold"))
-        lbl_sc_tawar.grid(row=0, column=1, sticky="w", padx=(14, 0))
-        HoverTip(lbl_sc_tawar, TIP_SHORTCUT_TAWAR)
-
-        # Hotkey tidak lagi diketik manual (rawan salah nama tombol) —
-        # klik kotaknya lalu TEKAN tombol yang mau dipakai, otomatis
-        # terisi. Lihat _start_hotkey_capture dkk.
-        self._pending_hotkey_terima = self.hotkey_terima
-        self._pending_hotkey_tawar = self.hotkey_tawar
-        self._hotkey_capture_which = None
-        self._hotkey_capture_widget = None
-        self._hotkey_capture_token = None
-
-        self.hotkey_field_terima = self._build_hotkey_field(
-            settings_row, self.hotkey_terima, row=1, col=0, which="terima")
-        self.hotkey_field_tawar = self._build_hotkey_field(
-            settings_row, self.hotkey_tawar, row=1, col=1, which="tawar")
-
-        RoundedButton(settings_row, "Simpan", self.save_hotkeys, width=90,
-                     height=30, fill=ACCENT, bg=CARD).grid(
-            row=1, column=2, sticky="w", padx=(14, 0))
-
         self._build_volume_panel()
         self._build_notes_row()
         self._build_chrome_row()
@@ -1179,167 +1131,13 @@ class App(tk.Tk):
                               self.browser.create_desktop_shortcut,
                               "Membuat...", "Shortcut Desktop")
 
-    # Tombol modifier yang diabaikan kalau ditekan sendirian saat capture
-    # (bukan hotkey yang valid tanpa tombol lain) — tunggu tombol berikutnya.
-    HOTKEY_MODIFIER_KEYSYMS = {
-        "Shift_L", "Shift_R", "Control_L", "Control_R",
-        "Alt_L", "Alt_R", "Super_L", "Super_R",
-        "Caps_Lock", "Num_Lock", "Scroll_Lock",
-    }
 
-    def _build_hotkey_field(self, parent, initial_value, row, col, which):
-        """Kotak kecil mirip field, tapi diklik (bukan diketik) untuk
-        mengganti hotkey — klik lalu tekan tombol fisiknya langsung."""
-        box = tk.Label(parent, text=initial_value.upper(), bg=FIELD, fg=TEXT,
-                       font=(FONT, 10, "bold"), width=8, relief="flat",
-                       cursor="hand2", padx=4, pady=5, takefocus=1)
-        box.bind("<Button-1>",
-                 lambda e, w=which, b=box: self._start_hotkey_capture(w, b))
-        box.grid(row=row, column=col, sticky="w", pady=(3, 0))
-        return box
 
-    def _start_hotkey_capture(self, which, widget):
-        """Dipanggil saat kotak hotkey diklik — masuk mode "menunggu
-        tombol".
 
-        Kalau pustaka `keyboard` tersedia, capture dilakukan lewat
-        `keyboard.read_hotkey()` (BUKAN event Tkinter biasa) di thread
-        terpisah — supaya SEMUA jenis tombol bisa ditangkap dengan andal,
-        termasuk F1-F12 dan kombinasi seperti Alt+X. Tombol-tombol itu
-        sering tidak nyampe sebagai <KeyPress> Tkinter biasa karena
-        Windows menganggapnya "system key" (dipakai untuk buka menu,
-        Alt+Tab, dsb — WM_SYSKEYDOWN), jadi bisa kepotong sebelum nyampe
-        widget. `keyboard` baca langsung dari level sistem jadi tidak
-        kena masalah itu, dan hasilnya (mis. "f2", "alt+x") sudah pas
-        format yang sama dipakai keyboard.add_hotkey().
 
-        Shortcut GLOBAL yang SEDANG aktif (lihat register_hotkeys) juga
-        dimatikan sementara selama capture — kalau tidak, menekan tombol
-        yang kebetulan sama dengan hotkey LAMA (mis. F2) saat memilih
-        hotkey baru akan langsung memicu aksi Terima/Tawar sungguhan.
-        Dihidupkan lagi (pakai hotkey yang masih TERSIMPAN sekarang,
-        bukan yang baru dipilih — itu baru berlaku setelah klik Simpan)
-        begitu capture selesai, baik berhasil, dibatalkan (Escape), atau
-        kotaknya kehilangan fokus (mode fallback saja, lihat bawah)."""
-        if self._hotkey_capture_widget is not None:
-            self._cancel_hotkey_capture()  # batalkan capture lain yg nyangkut
-        self._hotkey_capture_which = which
-        self._hotkey_capture_widget = widget
-        widget.configure(text="Tekan tombol...", fg=ACCENT)
-        widget.focus_set()
 
-        if keyboard is not None and self._hotkeys_registered:
-            try:
-                keyboard.unhook_all_hotkeys()
-            except Exception:                      # noqa: BLE001
-                pass
-            self._hotkeys_registered = False
 
-        if keyboard is not None:
-            token = object()
-            self._hotkey_capture_token = token
-            threading.Thread(
-                target=self._capture_hotkey_via_keyboard_lib,
-                args=(token,), daemon=True,
-            ).start()
-        else:
-            # Fallback kalau pustaka `keyboard` tidak terpasang sama
-            # sekali — tetap jalan untuk tombol biasa lewat event
-            # Tkinter, walau F1-F12/kombinasi Alt mungkin tidak selalu
-            # tertangkap (keterbatasan Tkinter, bukan bug di sini).
-            widget.bind("<KeyPress>", self._on_hotkey_capture_keypress)
-            widget.bind("<FocusOut>", lambda e: self._cancel_hotkey_capture())
 
-    def _capture_hotkey_via_keyboard_lib(self, token):
-        """Jalan di thread terpisah (blocking) — menunggu SATU kombinasi
-        tombol ditekan di mana saja, lalu kembali ke thread Tkinter lewat
-        self.after() untuk menerapkannya (Tkinter tidak boleh disentuh
-        dari luar main thread)."""
-        try:
-            combo = keyboard.read_hotkey(suppress=False)
-        except Exception:                          # noqa: BLE001
-            combo = None
-        self.after(0, lambda: self._apply_captured_hotkey(token, combo))
-
-    def _apply_captured_hotkey(self, token, combo):
-        # Capture ini sudah dibatalkan/ditimpa capture lain sebelum
-        # tombolnya sempat ditekan — abaikan hasilnya.
-        if token is not self._hotkey_capture_token:
-            return
-        widget = self._hotkey_capture_widget
-        if widget is None or not widget.winfo_exists():
-            return
-        if not combo or combo.lower() in ("esc", "escape"):
-            self._cancel_hotkey_capture()  # batal, balik ke nilai lama
-            return
-        key_name = combo.lower()
-        which = self._hotkey_capture_which
-        if which == "terima":
-            self._pending_hotkey_terima = key_name
-        else:
-            self._pending_hotkey_tawar = key_name
-        widget.configure(text=key_name.upper(), fg=TEXT)
-        self._finish_hotkey_capture()
-        self._log_hotkey_captured(which, key_name)
-
-    def _log_hotkey_captured(self, which, key_name):
-        nama = "Terima" if which == "terima" else "Tawar"
-        self.log(f"[SYS] Key sudah ditetapkan yaitu {key_name.upper()} "
-                 f"(Shortcut {nama}). Klik Simpan untuk menerapkan.", "sys")
-
-    def _on_hotkey_capture_keypress(self, event):
-        """Jalur fallback (lihat _start_hotkey_capture) — dipakai HANYA
-        kalau pustaka `keyboard` tidak terpasang."""
-        keysym = event.keysym
-        if keysym in self.HOTKEY_MODIFIER_KEYSYMS:
-            return  # modifier sendirian — terus tunggu tombol berikutnya
-        if keysym == "Escape":
-            self._cancel_hotkey_capture()  # batal, balik ke nilai lama
-            return
-        # Keysym Tkinter untuk huruf ikut status Shift (mis. "A" kalau
-        # Shift ditekan) — di-lower supaya konsisten dengan format yang
-        # dipakai pustaka `keyboard` (huruf kecil semua, mis. "f2", "a").
-        key_name = keysym.lower()
-        which = self._hotkey_capture_which
-        widget = self._hotkey_capture_widget
-        if which == "terima":
-            self._pending_hotkey_terima = key_name
-        else:
-            self._pending_hotkey_tawar = key_name
-        widget.configure(text=key_name.upper(), fg=TEXT)
-        self._finish_hotkey_capture()
-        self._log_hotkey_captured(which, key_name)
-
-    def _cancel_hotkey_capture(self):
-        widget = self._hotkey_capture_widget
-        if widget is None:
-            return
-        current = (self._pending_hotkey_terima
-                   if self._hotkey_capture_which == "terima"
-                   else self._pending_hotkey_tawar)
-        widget.configure(text=current.upper(), fg=TEXT)
-        self._finish_hotkey_capture()
-
-    def _finish_hotkey_capture(self):
-        widget = self._hotkey_capture_widget
-        # token dibatalkan duluan supaya hasil thread capture yang
-        # mungkin masih "ngambang" (menunggu tombol) diabaikan kalau
-        # baru selesai belakangan.
-        self._hotkey_capture_token = None
-        widget.unbind("<KeyPress>")
-        widget.unbind("<FocusOut>")
-        self._hotkey_capture_widget = None
-        self._hotkey_capture_which = None
-
-        # Hidupkan lagi shortcut global yang dimatikan sementara di
-        # _start_hotkey_capture — pakai hotkey yang masih TERSIMPAN
-        # sekarang (self.hotkey_terima/tawar), bukan yang baru saja
-        # ditangkap (itu baru efektif setelah klik Simpan -> save_hotkeys).
-        # announce=False: pengaktifan ulang ini senyap, supaya log tidak
-        # menampilkan shortcut LAMA yang membingungkan. Log "Shortcut
-        # aktif" baru muncul setelah klik Simpan (save_hotkeys).
-        if keyboard is not None:
-            self.register_hotkeys(announce=False)
 
     # ------------------------------------------------------ volume notifikasi
     def _build_volume_panel(self):
@@ -2275,20 +2073,16 @@ class App(tk.Tk):
             return {
                 "api_id": int(data["api_id"]),
                 "api_hash": data["api_hash"],
-                "hotkey_terima": data.get("hotkey_terima", "f2"),
-                "hotkey_tawar": data.get("hotkey_tawar", "f3"),
             }
         except Exception:                          # noqa: BLE001
             return None
 
-    def save_config(self, api_id, api_hash, hotkey_terima=None, hotkey_tawar=None):
+    def save_config(self, api_id, api_hash):
         # Merge, bukan timpa total -> pengaturan lain (auto terima, posisi
         # popup) yang sudah tersimpan tidak ikut hilang.
         data = self._read_raw_config()
         data["api_id"] = api_id
         data["api_hash"] = api_hash
-        data["hotkey_terima"] = hotkey_terima or self.hotkey_terima
-        data["hotkey_tawar"] = hotkey_tawar or self.hotkey_tawar
         self._write_raw_config(data)
 
     def load_popup_position(self):
@@ -2406,8 +2200,6 @@ class App(tk.Tk):
 
         self.set_status("Mencoba sesi tersimpan...")
         self.api_id, self.api_hash = saved["api_id"], saved["api_hash"]
-        self.hotkey_terima = saved.get("hotkey_terima", "f2")
-        self.hotkey_tawar = saved.get("hotkey_tawar", "f3")
         client = build_client(self.api_id, self.api_hash)
         self.worker.client = client
 
@@ -2552,7 +2344,6 @@ class App(tk.Tk):
         self.register_handler()
         self.start_watchdog()
         self._warm_browser()
-        self.register_hotkeys()
         self.show_log_screen(name)
         threading.Thread(target=self._check_for_update, daemon=True).start()
 
@@ -3193,137 +2984,12 @@ class App(tk.Tk):
         except Exception:                          # noqa: BLE001
             pass
 
-    # ------------------------------------------------------ shortcut Tawar/Terima
-    def register_hotkeys(self, announce=True):
-        if keyboard is None:
-            self.log("[SYS] Modul 'keyboard' tidak terpasang — shortcut "
-                     "Tawar/Terima tidak aktif. Jalankan: pip install keyboard",
-                     "err")
-            return
-        try:
-            if self._hotkeys_registered:
-                keyboard.unhook_all_hotkeys()
-            keyboard.add_hotkey(self.hotkey_terima, self._trigger_terima)
-            keyboard.add_hotkey(self.hotkey_tawar, self._trigger_tawar)
-            self._hotkeys_registered = True
-            if announce:
-                self.log(f"[SYS] Shortcut aktif — Terima: "
-                         f"{self.hotkey_terima.upper()}, Tawar: "
-                         f"{self.hotkey_tawar.upper()}", "sys")
-        except Exception as exc:                  # noqa: BLE001
-            self.log(f"[SYS] Gagal mendaftarkan shortcut: {exc} (coba jalankan "
-                     "sebagai Administrator)", "err")
 
-    def _trigger_terima(self):
-        """Prioritas jalur API (instan, dari ref di pesan Telegram, tanpa
-        tab sama sekali); fallback ke klik DOM (buka tab dulu) kalau
-        ref/collection tidak terbaca. Dipanggil baik dari shortcut maupun
-        tombol di popup, jadi popup ditutup dan hasilnya dialertkan di
-        sini supaya konsisten dari dua jalur itu."""
-        self._close_popup()
-        job = dict(self.current_job)  # snapshot — dipakai _watch_job_status
-        if job.get("ref") and job.get("collection"):
-            threading.Thread(
-                target=self._run_and_alert,
-                args=(self.browser.confirm_via_api,
-                      (job["ref"], job["collection"], job.get("url")), job),
-                daemon=True,
-            ).start()
-        else:
-            threading.Thread(
-                target=self._run_and_alert,
-                args=(self.browser.do_terima, (job.get("url"),), job),
-                daemon=True,
-            ).start()
 
-    def _trigger_tawar(self):
-        # Belum ada endpoint API untuk Tawar yang terkonfirmasi -> tetap
-        # lewat klik DOM. Tab dibuka lazy di sini (bukan otomatis tiap
-        # job masuk) lewat parameter url pada do_tawar. Harga estimasi
-        # dipakai dari data popup (kalau sudah ada) supaya tidak scrape
-        # ulang dari halaman. Hanya dipanggil manual (shortcut/tombol popup).
-        self._close_popup()
-        job = self.current_job
 
-        harga_tawar = None
-        try:
-            client_price = float(job.get("harga_client_raw"))
-        except (TypeError, ValueError):
-            client_price = None
-        try:
-            _est = float(job.get("harga_estimasi_raw"))
-        except (TypeError, ValueError):
-            _est = None
 
-        # Harga Client SAMA/LEBIH TINGGI dari Harga Estimasi: tawar harus
-        # ke ATAS (lebih tinggi dari Harga Client), bukan dipotong ke bawah.
-        if client_price is not None and _est and client_price >= _est:
-            dasar = max(_est, client_price)
-            naik = compute_tawar_price_from_client(dasar, 110.0)
-            if naik <= client_price:
-                naik = int(client_price // 1000) * 1000 + 1000
-            harga_tawar = naik
-            self._safe_log(
-                f"[TAWAR] Client Rp{int(client_price)} >= estimasi "
-                f"Rp{int(_est)} - tawar ke atas: Rp{int(dasar)} x 110% "
-                f"= Rp{harga_tawar}", "sys")
-        if harga_tawar is None and _est is not None:
-            harga_tawar = compute_tawar_price(_est)
 
-        # LANTAI: harga tawar TIDAK boleh lebih rendah dari Harga Client.
-        if (client_price is not None and harga_tawar is not None
-                and harga_tawar < client_price):
-            harga_lantai = int(round(client_price))
-            self._safe_log(
-                f"[TAWAR] Harga tawar Rp{int(harga_tawar)} lebih rendah dari "
-                f"Harga Client Rp{harga_lantai} — dinaikkan jadi "
-                f"Rp{harga_lantai}", "sys")
-            harga_tawar = harga_lantai
 
-        # Snapshot job supaya tawar yang BERHASIL ikut dipantau
-        # (_watch_job_status -> Catatan Hari Ini).
-        snapshot = dict(job)
-        snapshot["watch_mode"] = "tawar"
-        snapshot["harga_tawar_fmt"] = (
-            "Rp" + format(int(harga_tawar), ",").replace(",", ".")
-            if harga_tawar else None)
-        threading.Thread(
-            target=self._run_and_alert,
-            args=(self.browser.do_tawar,
-                  (job.get("url"), job.get("harga_estimasi_raw"), harga_tawar),
-                  snapshot),
-            daemon=True,
-        ).start()
-
-    def _run_and_alert(self, fn, args, job_snapshot=None):
-        """Jalankan aksi browser (Terima/Tawar) lalu tampilkan hasilnya
-        sebagai alert — sama isinya dengan yang tertulis di log, supaya
-        tidak perlu lihat log untuk tahu berhasil atau tidak. Kalau
-        job_snapshot diisi (dipakai Terima) dan berhasil, mulai pantau
-        status job itu untuk fitur Catatan Job Proses."""
-        success, message = fn(*args)
-        self.ui(self._show_result_alert, success, message)
-        if success and job_snapshot:
-            threading.Thread(target=self._watch_job_status,
-                             args=(job_snapshot,), daemon=True).start()
-
-    def _show_result_alert(self, success, message):
-        if success:
-            messagebox.showinfo("Berhasil", message)
-        else:
-            messagebox.showerror("Gagal", message)
-
-    def _close_popup(self):
-        if getattr(self, "job_popup", None) and self.job_popup.winfo_exists():
-            self.job_popup.destroy()
-
-    def save_hotkeys(self):
-        new_terima = (self._pending_hotkey_terima or "f2").strip().lower()
-        new_tawar = (self._pending_hotkey_tawar or "f3").strip().lower()
-        self.hotkey_terima = new_terima
-        self.hotkey_tawar = new_tawar
-        self.save_config(self.api_id, self.api_hash, new_terima, new_tawar)
-        self.register_hotkeys()
 
     # ------------------------------------------------------ handler pesan
     def register_handler(self):
@@ -3374,11 +3040,8 @@ class App(tk.Tk):
             self.poll_token += 1
             token = self.poll_token
 
-            # Tidak lagi membuka tab visual di sini — Terima sepenuhnya
-            # lewat API (tidak butuh tab sama sekali). Tab hanya dibuka
-            # lazy saat Tawar benar-benar ditekan (lihat _trigger_tawar),
-            # supaya tidak ada dua operasi Selenium rebutan di saat
-            # bersamaan.
+            # Bot hanya membuka link dan menampilkan ringkasan (baca
+            # saja); tidak ada aksi Terima/Tawar.
             threading.Thread(
                 target=self._load_job_summary,
                 args=(job_id, collection, url, token),
@@ -3397,8 +3060,7 @@ class App(tk.Tk):
                              daemon=True).start()
             self.ui(
                 self.log,
-                f"[MASUK] {url}  ({self.hotkey_terima.upper()}=Terima  "
-                f"{self.hotkey_tawar.upper()}=Tawar)",
+                f"[MASUK] {url}",
                 "hit",
             )
 
@@ -3442,8 +3104,8 @@ class App(tk.Tk):
             time.sleep(0.4 if time.time() - t_start < 2 else 1.5)
 
     def _update_current_job(self, info):
-        """Simpan nilai mentah terbaru ke current_job, dipakai _trigger_tawar
-        (hitung harga tawar)."""
+        """Simpan nilai mentah terbaru ke current_job, sebagai nilai mentah
+        terbaru job aktif."""
         if self.current_job.get("ref") and self.current_job["ref"] != info.get("ref"):
             return  # info dari job lain (kejar-kejaran token), abaikan
         self.current_job["harga_client_raw"] = info.get("harga_client_raw")
@@ -3561,21 +3223,6 @@ class App(tk.Tk):
                                      font=(FONT, 11, "bold"), anchor="w")
                 value_lbl.pack(side="left")
                 self.job_popup_value_labels[key] = value_lbl
-
-        btn_row = tk.Frame(pad, bg=CARD)
-        btn_row.pack(fill="x", pady=(18, 0))
-
-        RoundedButton(
-            btn_row, f"Terima ({self.hotkey_terima.upper()})",
-            self._trigger_terima,
-            width=155, fill=GREEN, bg=CARD,
-        ).pack(side="left")
-
-        RoundedButton(
-            btn_row, f"Tawar ({self.hotkey_tawar.upper()})",
-            self._trigger_tawar,
-            width=155, fill=AMBER, bg=CARD,
-        ).pack(side="right")
 
         self._update_job_popup(info)
 
