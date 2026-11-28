@@ -1,6 +1,6 @@
 {
-  "version": "1.17.28",
+  "version": "1.17.29",
   "url": "https://github.com/mhmdsyafiq007/bot-zierra/releases/latest",
-  "exe_url": "https://github.com/mhmdsyafiq007/bot-zierra/releases/download/latest/BOT_by_Zierra.exe",
-  "notes": "Tampilan: nama aplikasi di judul jendela dan header diganti menjadi \"Job Bot\" (kata 'Zierra' dihapus dari tampilan). Nama file exe dan alur auto-update tidak berubah."
+  "exe_url": "https://github.com/mhmdsyafiq007/bot-zierra/releases/download/latest/Job_Bot.exe",
+  "notes": "DIHAPUS: fitur Auto Terima, Auto Tawar, dan Terima otomatis setelah REJECT NEGO (beserta panel pengaturannya). Terima/Tawar kini hanya manual lewat tombol di popup atau shortcut; Tawar memakai harga tawar default (potongan bertingkat dari Harga Estimasi, tidak di bawah Harga Client, ke atas bila client >= estimasi). File aplikasi kini bernama Job_Bot.exe: setelah update, file lama (BOT_by_Zierra.exe) mengganti namanya sendiri dan terbuka ulang saat listener tidak berjalan; shortcut lama perlu dibuat ulang ke Job_Bot.exe. Kalau gagal, aplikasi tetap memakai nama lama. Sebelumnya: nama tampilan 'Job Bot', penghematan polling, batas tanggal 1 Agustus 2026."
 }

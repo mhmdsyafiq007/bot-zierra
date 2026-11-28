@@ -57,7 +57,7 @@ jobs:
 
       - name: Build exe (PyInstaller)
         run: |
-          python -m PyInstaller --onefile --windowed --name BOT_by_Zierra `
+          python -m PyInstaller --onefile --windowed --name Job_Bot `
             --add-data "notif.wav;." --collect-all selenium --hidden-import keyboard `
             listener_gui.py
 
@@ -68,8 +68,8 @@ jobs:
         # kepasang menimpa .exe lama yang masih berfungsi.
         shell: bash
         run: |
-          sha256sum dist/BOT_by_Zierra.exe | awk '{print $1}' > dist/BOT_by_Zierra.exe.sha256
-          cat dist/BOT_by_Zierra.exe.sha256
+          sha256sum dist/Job_Bot.exe | awk '{print $1}' > dist/Job_Bot.exe.sha256
+          cat dist/Job_Bot.exe.sha256
 
       - name: Publish/update GitHub Release "latest"
         uses: softprops/action-gh-release@v2
@@ -79,12 +79,12 @@ jobs:
           body: |
             Hasil build otomatis dari commit ${{ github.sha }} (versi
             ${{ steps.ver.outputs.version }} di version.json). Asset
-            `BOT_by_Zierra.exe` di release ini selalu yang terbaru —
+            `Job_Bot.exe` di release ini selalu yang terbaru —
             link download-nya tetap sama tiap rilis, dipakai sebagai
             `exe_url` di `version.json` untuk fitur auto-update bot.
-            `BOT_by_Zierra.exe.sha256` dipakai bot untuk verifikasi
+            `Job_Bot.exe.sha256` dipakai bot untuk verifikasi
             integritas unduhan sebelum menimpa .exe yang sedang jalan.
           files: |
-            dist/BOT_by_Zierra.exe
-            dist/BOT_by_Zierra.exe.sha256
+            dist/Job_Bot.exe
+            dist/Job_Bot.exe.sha256
           fail_on_unmatched_files: true

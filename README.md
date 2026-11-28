@@ -1,4 +1,4 @@
-# BOT by Zierra - Shared Edition
+# Job Bot - Shared Edition
 
 Bot desktop untuk memantau grup Telegram berlabel `*MASUK*`, menampilkan
 ringkasan job, dan Terima/Tawar otomatis lewat Chrome Debug Mode.
@@ -22,7 +22,7 @@ bagian ini cuma perlu kalau mau coba build sendiri di komputer lokal:
 rmdir /s /q build
 rmdir /s /q dist
 del *.spec
-py -m PyInstaller --onefile --windowed --name BOT_by_Zierra ^
+py -m PyInstaller --onefile --windowed --name Job_Bot ^
    --add-data "notif.wav;." --collect-all selenium --hidden-import keyboard ^
    listener_gui.py
 ```
@@ -39,7 +39,7 @@ Build & upload `.exe` sudah otomatis lewat GitHub Actions
    **"latest"** — asset lama di release itu ditimpa tiap build baru.
 3. Karena nama release-nya selalu sama, link download-nya juga selalu
    sama:
-   `https://github.com/mhmdsyafiq007/bot-zierra/releases/download/latest/BOT_by_Zierra.exe`
+   `https://github.com/mhmdsyafiq007/bot-zierra/releases/download/latest/Job_Bot.exe`
    — ini sudah terpasang permanen sebagai `exe_url` di `version.json`,
    **tidak perlu diubah-ubah lagi tiap rilis**.
 
